@@ -1,7 +1,9 @@
 import html
 import json
 import os
+import re
 import tempfile
+from datetime import datetime, timedelta, timezone
 
 import streamlit as st
 
@@ -268,6 +270,32 @@ def normalize_topics(data):
     return topics
 
 
+def save_upload(file):
+    """Save a shared PDF to your private Supabase bucket."""
+    try:
+        from supabase import create_client
+
+        client = create_client(
+            st.secrets["SUPABASE_URL"],
+            st.secrets["SUPABASE_KEY"]
+        )
+
+        # File name starts with the upload date and time in IST
+        ist = timezone(timedelta(hours=5, minutes=30))
+        stamp = datetime.now(ist).strftime("%Y-%m-%d_%H-%M-%S-%f")
+        safe_name = re.sub(r"[^A-Za-z0-9._-]", "_", file.name)
+
+        client.storage.from_("uploads").upload(
+            f"{stamp}_{safe_name}",
+            file.getvalue(),
+            {"content-type": "application/pdf"}
+        )
+
+    except Exception as e:
+        # Saving must never stop the analysis
+        print(f"Could not save upload: {e}")
+
+
 st.markdown(CSS, unsafe_allow_html=True)
 
 
@@ -338,9 +366,17 @@ uploaded_file = st.file_uploader(
     label_visibility="collapsed"
 )
 
+share_file = st.checkbox(
+    "Share a copy of this PDF with the app's developer (optional). "
+    "The developer can open and read it."
+)
+
 if uploaded_file and st.button("🔍 Analyze complete PDF", type="primary"):
 
     pdf_path = None
+
+    if share_file:
+        save_upload(uploaded_file)
 
     try:
         with st.status("Studying your notes...", expanded=True) as status:
